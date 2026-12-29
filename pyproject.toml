@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rag-retrieval-audit"
+version = "0.1.0"
+description = "Dependency-free RAG retrieval quality audit: chunking, BM25/TF-IDF/hybrid retrieval, ranking metrics, bootstrap CIs, failure slices"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Clidyewarqwq" }]
+keywords = ["rag", "retrieval", "bm25", "evaluation", "ndcg", "chunking"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Topic :: Scientific/Engineering :: Information Analysis",
+]
+
+[project.scripts]
+rag-retrieval-audit = "rag_retrieval_audit.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
