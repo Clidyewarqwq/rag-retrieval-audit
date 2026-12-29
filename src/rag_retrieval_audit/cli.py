@@ -9,6 +9,8 @@ from typing import Any
 
 from . import demo_data
 from .chunking import STRATEGIES, ChunkConfig, chunk_corpus
+from .citations import audit_citations, verify_chunk_offsets
+from .fusion import STRATEGIES as FUSION_STRATEGIES, tune_fusion
 from .loaders import load_documents, load_qrels, load_queries
 from .models import AuditError, Chunk
 from .pipeline import audit_documents, compare_reports, run_audit
@@ -120,6 +122,31 @@ def _cmd_compare(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_tune(args):
+    docs=load_documents(args.corpus); chunks=chunk_corpus(docs,_chunk_config(args))
+    result=tune_fusion(chunks,load_queries(args.queries),load_qrels(args.qrels),
+        strategies=tuple(args.strategies.split(",")),
+        alphas=tuple(float(x) for x in args.alphas.split(",")),
+        rrf_ks=tuple(int(x) for x in args.rrf_ks.split(",")),
+        metric=args.metric)
+    print(json.dumps(result,indent=2))
+    if args.out_json:
+        Path(args.out_json).write_text(json.dumps(result,indent=2)+"\n",encoding="utf-8")
+    return 0
+
+def _cmd_cite(args):
+    docs=load_documents(args.corpus); chunks=chunk_corpus(docs,_chunk_config(args))
+    answer=Path(args.answer).read_text(encoding="utf-8") if args.answer else args.answer_text
+    retrieved=[x.strip() for x in args.retrieved.split(",") if x.strip()] or None
+    bib=[x.strip() for x in args.bibliography.split(",") if x.strip()] or None
+    result=audit_citations(answer,chunks,retrieved_ids=retrieved,bibliography=bib,
+                           min_support=args.min_support)
+    result["offset_problems"]=verify_chunk_offsets(chunks,docs)
+    print(json.dumps(result,indent=2))
+    if args.out_json:
+        Path(args.out_json).write_text(json.dumps(result,indent=2)+"\n",encoding="utf-8")
+    return 0 if result["verdict"]=="pass" and not result["offset_problems"] else 1
+
 def _cmd_demo(args: argparse.Namespace) -> int:
     report = audit_documents(
         demo_data.DOCUMENTS, demo_data.QUERIES, demo_data.QRELS,
@@ -196,6 +223,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_demo.add_argument("--out-json")
     p_demo.add_argument("--out-md")
     p_demo.set_defaults(func=_cmd_demo)
+
+    p_tune=sub.add_parser("tune",help="grid-search hybrid fusion (strategy/alpha/rrf_k) with holdout validation")
+    p_tune.add_argument("--corpus",required=True); p_tune.add_argument("--queries",required=True)
+    p_tune.add_argument("--qrels",required=True); p_tune.add_argument("--metric",default="ndcg@5")
+    p_tune.add_argument("--strategies",default=",".join(FUSION_STRATEGIES))
+    p_tune.add_argument("--alphas",default="0,0.25,0.5,0.75,1")
+    p_tune.add_argument("--rrf-ks",default="10,30,60,120"); p_tune.add_argument("--out-json")
+    _add_chunk_args(p_tune); p_tune.set_defaults(func=_cmd_tune)
+
+    p_cite=sub.add_parser("cite-audit",help="audit answer citations against corpus chunks (exit 1 on review verdict)")
+    p_cite.add_argument("--corpus",required=True)
+    grp=p_cite.add_mutually_exclusive_group(required=True)
+    grp.add_argument("--answer",help="file containing the generated answer")
+    grp.add_argument("--answer-text")
+    p_cite.add_argument("--retrieved",default="",help="comma-separated retrieved doc/chunk ids")
+    p_cite.add_argument("--bibliography",default="",help="comma-separated ids for numeric [1] markers")
+    p_cite.add_argument("--min-support",type=float,default=0.25); p_cite.add_argument("--out-json")
+    _add_chunk_args(p_cite); p_cite.set_defaults(func=_cmd_cite)
     return parser
 
 

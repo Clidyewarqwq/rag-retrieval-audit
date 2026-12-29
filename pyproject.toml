@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rag-retrieval-audit"
-version = "0.1.0"
-description = "Dependency-free RAG retrieval quality audit: chunking, BM25/TF-IDF/hybrid retrieval, ranking metrics, bootstrap CIs, failure slices"
+version = "0.2.0"
+description = "Dependency-free RAG retrieval audit: hybrid fusion tuning with holdout, citation provenance audit, BM25/TF-IDF, ranking metrics, bootstrap CIs"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }

@@ -92,14 +92,22 @@ def _paragraph_spans(text: str, size: int, overlap: int) -> list[tuple[int, int]
     return _pack_spans(units, size)
 
 
+def indexed_text(doc: Document) -> str:
+    """Text chunk offsets refer to: title + body when the title adds terms
+    not already in the body, otherwise the body itself. Provenance checks
+    must slice this text, not doc.text alone."""
+    if doc.title and doc.title not in doc.text[:200]:
+        return f"{doc.title}\n{doc.text}"
+    return doc.text
+
+
 def chunk_document(doc: Document, config: ChunkConfig | None = None) -> list[Chunk]:
     config = config or ChunkConfig()
     config.validate()
     text = doc.text
     if not text.strip():
         raise AuditError(f"document {doc.doc_id!r} has empty text")
-    # Index title + body so title terms are retrievable; offsets refer to this text.
-    full = f"{doc.title}\n{text}" if doc.title and doc.title not in text[:200] else text
+    full = indexed_text(doc)
     if config.strategy == "fixed":
         spans = _fixed_spans(full, config.chunk_size, config.overlap)
     elif config.strategy == "sentence":
@@ -108,9 +116,14 @@ def chunk_document(doc: Document, config: ChunkConfig | None = None) -> list[Chu
         spans = _paragraph_spans(full, config.chunk_size, config.overlap)
     chunks = []
     for i, (start, end) in enumerate(spans):
-        piece = full[start:end].strip()
+        raw = full[start:end]
+        piece = raw.strip()
         if not piece:
             continue
+        # Adjust offsets for stripped whitespace so that
+        # indexed_text(doc)[start:end] == chunk.text exactly.
+        start += len(raw) - len(raw.lstrip())
+        end = start + len(piece)
         chunks.append(Chunk(
             chunk_id=f"{doc.doc_id}#{len(chunks)}", doc_id=doc.doc_id, text=piece,
             index=len(chunks), start=start, end=end, strategy=config.strategy))

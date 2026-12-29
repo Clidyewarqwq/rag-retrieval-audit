@@ -141,10 +141,53 @@ report = audit_documents(
 print(report["aggregate"], report["failures"]["zero_recall_queries"])
 ```
 
+## Hybrid fusion tuning
+
+`fuse()` combines any ranked lists with `rrf`, `combsum`, `combmnz` or
+`borda` strategies and an `alpha` weight for the first ranking.
+`tune_fusion()` grid-searches strategy/alpha/rrf_k on a train split of
+your queries and scores the winner on a disjoint validation split, so the
+reported gain is not just the grid overfitting the tuning set. With too
+few queries for a holdout it says so (`holdout: false`) instead of
+pretending.
+
+```bash
+PYTHONPATH=src python -m rag_retrieval_audit tune \
+  --corpus examples/corpus.jsonl --queries examples/queries.jsonl \
+  --qrels examples/qrels.jsonl --chunk-strategy sentence \
+  --chunk-size 220 --overlap 0 --metric ndcg@5
+# best (train-selected): strategy/alpha/rrf_k + validation score,
+# validation baselines for bm25_only / tfidf_only / rrf_default, all trials
+```
+
+## Citation provenance audit
+
+Check a generated answer against the chunks it claims to cite: invented
+ids, citations to sources that were never retrieved, uncited claim
+sentences, and citations whose chunk text does not lexically support the
+sentence are all flagged. Chunk offsets are verified against the indexed
+document text (`indexed_text(doc)[start:end] == chunk.text`).
+
+```bash
+PYTHONPATH=src python -m rag_retrieval_audit cite-audit \
+  --corpus examples/corpus.jsonl \
+  --answer-text "Photosynthesis converts sunlight into glucose [photosynthesis]." \
+  --chunk-strategy sentence --chunk-size 220 --overlap 0
+# verdict: pass, citation_coverage 1.0, offset_problems []
+# exit code 1 when the verdict is "review" (CI-friendly)
+```
+
+Markers: `[doc_id]`, `[doc_id#chunk_id]`, `[chunk_id]`, or numeric `[1]`
+with `--bibliography id1,id2`. Support is lexical token overlap, not
+entailment — flags are review prompts, not proof of hallucination.
+
 ## Architecture
 
 ```text
 src/rag_retrieval_audit/
+  core/          EventBus + PluginRegistry (see docs/)
+  fusion.py      fusion strategies + holdout tuning
+  citations.py   citation provenance audit
   models.py      Document / Chunk / Query / Hit, AuditError
   loaders.py     JSONL/JSON/TXT/dir corpus, queries, qrels (JSONL/TSV/TREC)
   chunking.py    fixed / sentence / paragraph strategies with offsets
@@ -197,7 +240,7 @@ inputs always produce identical intervals.
 ## Development
 
 ```bash
-PYTHONPATH=src python -m unittest discover -s tests -v
+PYTHONPATH=src python -m unittest discover -s tests -v   # 48 tests
 ```
 
 ## License
